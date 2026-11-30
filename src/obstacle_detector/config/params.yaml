@@ -1,0 +1,42 @@
+obstacle_extractor:
+  ros__parameters:
+    active: true
+    use_scan: true
+    use_pcl: false
+
+    use_split_and_merge: true
+    circles_from_visibles: false
+    discard_converted_segments: true
+    transform_coordinates: true
+    use_front_half_only: false
+
+    min_group_points: 15
+
+    max_group_distance: 0.2
+    distance_proportion: 0.00628
+    max_split_distance: 0.2
+    max_merge_separation: 0.2
+    max_merge_spread: 0.2
+    max_circle_radius: 1.0
+    radius_enlargement: 0.25
+
+    min_x_limit: -1000.0
+    max_x_limit: 1000.0
+    min_y_limit: -1000.0
+    max_y_limit: 1000.0
+
+    frame_id: "odom"
+
+obstacle_tracker:
+  ros__parameters:
+    active: true
+    copy_segments: true
+
+    loop_rate: 100.0              
+    sensor_rate: 10.0              
+    tracking_duration: 1.5         
+    min_correspondence_cost: 0.3  
+    std_correspondence_dev: 0.15   
+    process_variance: 0.01         
+    process_rate_variance: 0.1     
+    measurement_variance: 1.0      

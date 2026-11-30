@@ -1,0 +1,15 @@
+<class_libraries>
+  <library path="custom_nav_controller">
+    <class type="custom_DWA_dynamic::Dynamic_DWA"
+           base_class_type="nav2_core::Controller">
+      <description>Dynamic DWA local controller (src/localnav.cpp).</description>
+    </class>
+  </library>
+
+  <library path="custom_nav_planner">
+    <class type="nav2_straightline_planner::StraightLine"
+           base_class_type="nav2_core::GlobalPlanner">
+      <description>Global planner plugin (src/globalnav.cpp).</description>
+    </class>
+  </library>
+</class_libraries>

@@ -38,7 +38,7 @@ namespace scan_cleaner
               std::bind(&ScanCleaner::scanCallback, this, std::placeholders::_1));
 
             scan_pub_ = this->create_publisher<sensor_msgs::msg::LaserScan>(
-              "/cleaned_scan", rclcpp::QoS(10));
+              "/static_scan", rclcpp::QoS(10));
 
         }
 

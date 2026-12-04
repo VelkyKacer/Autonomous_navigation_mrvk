@@ -20,7 +20,7 @@
 
 namespace scan_cleaner
 {
-    class ScanCleaner : public rclcpp::Node
+    class ObstFilter : public rclcpp::Node
     {
     public:
         explicit ScanCleaner(const rclcpp::NodeOptions & options = rclcpp::NodeOptions())

@@ -18,12 +18,12 @@
 #include "obstacle_detector/msg/circle_obstacle.hpp"
 #include "geometry_msgs/msg/point.hpp"
 
-namespace scan_cleaner
+namespace obstacle_filter
 {
     class ObstFilter : public rclcpp::Node
     {
     public:
-        explicit ScanCleaner(const rclcpp::NodeOptions & options = rclcpp::NodeOptions())
+        explicit ObstFilter(const rclcpp::NodeOptions & options = rclcpp::NodeOptions())
         : Node("scan_cleaner", options)
         {
             tf_buffer_   = std::make_shared<tf2_ros::Buffer>(this->get_clock());
@@ -35,7 +35,7 @@ namespace scan_cleaner
 
             scan_sub_ = this->create_subscription<sensor_msgs::msg::LaserScan>(
               "/scan", rclcpp::SensorDataQoS(),
-              std::bind(&ScanCleaner::scanCallback, this, std::placeholders::_1));
+              std::bind(&ObstFilter::scanCallback, this, std::placeholders::_1));
 
             scan_pub_ = this->create_publisher<sensor_msgs::msg::LaserScan>(
               "/static_scan", rclcpp::QoS(10));
@@ -169,7 +169,7 @@ namespace scan_cleaner
 int main(int argc, char ** argv)
 {
     rclcpp::init(argc, argv);
-    rclcpp::spin(std::make_shared<scan_cleaner::ScanCleaner>());
+    rclcpp::spin(std::make_shared<obstacle_filter::ObstFilter>());
     rclcpp::shutdown();
     return 0;
 }

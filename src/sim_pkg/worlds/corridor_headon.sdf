@@ -219,7 +219,7 @@
 
     <!-- 0.4 m diameter sphere, driven by sphere_mover through VelocityControl -->
     <model name="test_sphere">
-      <pose>12.0 0.0 0.21 0 0 0</pose>
+      <pose>12.0 0.0 0.3 0 0 0</pose>
       <link name="link">
         <gravity>false</gravity>
         <inertial>
@@ -232,7 +232,7 @@
         </inertial>
         <collision name="collision">
           <geometry>
-            <sphere><radius>0.2</radius></sphere>
+            <sphere><radius>0.3</radius></sphere>
           </geometry>
           <surface>
             <friction>
@@ -242,7 +242,7 @@
         </collision>
         <visual name="visual">
           <geometry>
-            <sphere><radius>0.4</radius></sphere>
+            <sphere><radius>0.3</radius></sphere>
           </geometry>
           <cast_shadows>false</cast_shadows>
           <material>

@@ -82,6 +82,7 @@ void Dynamic_DWA::configure(
   param("dynamic_obstacle_weight", dynamic_obstacle_weight_);
   param("oscillation_weight", oscillation_weight_);
   param("backward_vel_weight", backward_vel_weight_);
+  param("wrong_position_penalty", wrong_position_penalty_);
 
   param("oscillation_w_threshold", oscillation_w_threshold_);
   param("goal_approach_dist", goal_approach_dist_);
@@ -117,7 +118,7 @@ obstacle_detector::msg::Obstacles::SharedPtr Dynamic_DWA::getObstacles()
 
 void Dynamic_DWA::cleanup()
 {
-  obstacles_sub_.reset();
+  obstacles_.reset();
   std::lock_guard<std::mutex> lock(obst_mutex_);
   current_obst_.reset();
 }
@@ -195,57 +196,55 @@ geometry_msgs::msg::TwistStamped Dynamic_DWA::computeVelocityCommands(
     return cmd_vel;
   }
 
-  const std::vector<Trajectory> trajectories = generateTrajectories(pose, velocity);
+   std::vector<Trajectory> trajectories = generateTrajectories(pose, velocity);
 
   nav2_costmap_2d::Costmap2D * costmap = costmap_ros_->getCostmap();
   //mutex black magic
   std::unique_lock<nav2_costmap_2d::Costmap2D::mutex_t> lock(*(costmap->getMutex()));
 
-  const Trajectory * best_traj = nullptr;
+   Trajectory * best_traj = nullptr;
   double best_score = kRejected;
+  //done this way because I don't want the local costmap updates to be bottlenecked
+  for ( Trajectory & traj : trajectories)
+  {
+    Static_object_penalty(traj,costmap);
+  }
+  lock.unlock();
 
-  for (const Trajectory & traj : trajectories) {
-    const double static_score = Static_object_penalty(traj);
-    if (static_score == kRejected) {
-      continue;
-    }
-    double dynamic_score = 0.0;
-    if (use_dynamic_) {
-      dynamic_score = Dynamic_object_penalty(traj);
-      if (dynamic_score == kRejected) {
+  for ( Trajectory & traj : trajectories) {
+    if (traj.cost==kRejected)continue;
+    if (use_dynamic_)
+    {
+      Dynamic_object_penalty(traj);
+      if (traj.cost == kRejected) {
         continue;
       }
     }
-    //scoring functions look at their definitions if you want to know how they work
-    double score = static_obstacle_weight_ * static_score +
-      dynamic_obstacle_weight_ * dynamic_score;
-    //enables DWA to work without a global plan (I don't know why I thought this would be a useful function to have)
-    if (has_path_) {
-      score += path_dist_weight_ * Path_dist_bonus(traj);
-      if (align_enabled_) {
-        score += path_align_weight_ * Front_to_path_dist_bonus(traj);
+      if (has_path_)
+      {
+        Path_dist_bonus(traj);
+        if (align_enabled_) Front_to_path_dist_bonus(traj);
       }
-    }
-    score += goal_dist_weight_ * Goal_dist_bonus(traj);
-    if (align_enabled_) {
-      score += goal_align_weight_ * Front_to_goal_dist_bonus(traj);
-    }
-    score += velocity_scale_ * velocity_weight_ * Linear_vel_bonus(traj);
-    score += backward_vel_weight_ * Backwards_vel_penalty(traj);
-    score += oscillation_weight_ * Oscilation_penalty(traj);
+      Goal_dist_bonus(traj);
+      if (align_enabled_) Front_to_goal_dist_bonus(traj);
 
-    if (score > best_score) {
-      best_score = score;
-      best_traj = &traj;
+      Linear_vel_bonus(traj);
+      Backwards_vel_penalty(traj);
+      Oscilation_penalty(traj);
+
+
+    if (traj.cost > best_score) {
+      best_score = traj.cost;
+      best_traj = & traj;
     }
   }
-  //more mutex black magic
-  lock.unlock();
-  //stops the DWA from colliding with obstacles
+
+
+  //stops the DWA from driving with no valid path
   if (best_traj == nullptr) {
     throw nav2_core::NoValidControl("Dynamic_DWA: every sampled trajectory collides");
   }
-
+  last_w_=best_traj->poses.back().w;
   const size_t step = std::min(
     best_traj->poses.size() - 1,
     static_cast<size_t>(std::max(1L, std::lround(control_period_ / time_delta_))));
@@ -415,7 +414,7 @@ std::vector<Trajectory> Dynamic_DWA::generateTrajectories(
   const geometry_msgs::msg::PoseStamped & pose,
   const geometry_msgs::msg::Twist & velocity) const
 {
-  // generates trajectories relative to odom
+  // generates trajectories
   const double x0 = pose.pose.position.x;
   const double y0 = pose.pose.position.y;
   const double th0 = tf2::getYaw(pose.pose.orientation);
@@ -470,100 +469,106 @@ double Dynamic_DWA::distanceToLocalPlan(double x, double y) const
   }
   return best;
 }
-
+  //scoring functions
 //grades trajectories on how far away they end up from the plan.
-double Dynamic_DWA::Path_dist_bonus(const Trajectory & traj) const
+void Dynamic_DWA::Path_dist_bonus( Trajectory & traj) const
 {
   const SimPose & end = traj.poses.back();
-  return -distanceToLocalPlan(end.x, end.y);
+  traj.cost += -distanceToLocalPlan(end.x, end.y)*path_dist_weight_;
 }
 
 //checks whether the robots front ends near the path
-double Dynamic_DWA::Front_to_path_dist_bonus(const Trajectory & traj) const
+void Dynamic_DWA::Front_to_path_dist_bonus( Trajectory & traj) const
 {
   const SimPose & end = traj.poses.back();
-  return -distanceToLocalPlan(
+  traj.cost += -distanceToLocalPlan(
     end.x + forward_point_distance_ * std::cos(end.theta),
-    end.y + forward_point_distance_ * std::sin(end.theta));
+    end.y + forward_point_distance_ * std::sin(end.theta))*path_align_weight_;
 }
 
 //Penalizes trajectories that stray from the goal_pose
-double Dynamic_DWA::Goal_dist_bonus(const Trajectory & traj) const
+void Dynamic_DWA::Goal_dist_bonus( Trajectory & traj) const
 {
   const SimPose & end = traj.poses.back();
-  return -std::hypot(local_goal_x_ - end.x, local_goal_y_ - end.y);
+  traj.cost +=  -std::hypot(local_goal_x_ - end.x, local_goal_y_ - end.y)*goal_dist_weight_;
 }
 
 // Penalizes trajectories that face away from the goal
-double Dynamic_DWA::Front_to_goal_dist_bonus(const Trajectory & traj) const
+void Dynamic_DWA::Front_to_goal_dist_bonus( Trajectory & traj) const
 {
   const SimPose & end = traj.poses.back();
-  return -std::hypot(
+  traj.cost+= -std::hypot(
     goal_align_x_ - (end.x + forward_point_distance_ * std::cos(end.theta)),
-    goal_align_y_ - (end.y + forward_point_distance_ * std::sin(end.theta)));
+    goal_align_y_ - (end.y + forward_point_distance_ * std::sin(end.theta)))*goal_align_weight_;
 }
 
 //prefers trajectories that end with higher linear vel
-double Dynamic_DWA::Linear_vel_bonus(const Trajectory & traj) const
+void Dynamic_DWA::Linear_vel_bonus( Trajectory & traj) const
 {
-  return traj.poses.back().v;
+  traj.cost+= traj.poses.back().v*velocity_weight_*velocity_scale_;
 }
 
 //prefers trajectories that do not go against the current trajectory
-double Dynamic_DWA::Oscilation_penalty(const Trajectory & traj) const
+void Dynamic_DWA::Oscilation_penalty( Trajectory & traj) const
 {
   //compares the traj end angular vel to the current angular vel and if they go in opposite ways penalize them
   const double end_w = traj.poses.back().w;
   const bool turning_now = std::abs(current_w_) > oscillation_w_threshold_;
   const bool turning_later = std::abs(end_w) > oscillation_w_threshold_;
   if (turning_now && turning_later && ((current_w_ > 0.0) != (end_w > 0.0))) {
-    return -1.0;
+    traj.cost+= -1.0*oscillation_weight_;
   }
-  return 0.0;
-}
+    if ((end_w>0.0 && last_w_>0.0)||(end_w<0.0 && last_w_<0.0))
+    {
+      traj.cost+= +0.5*oscillation_weight_;
+    }
+
+  }
 
 //discards trajectories that intersect with static obstacles
-double Dynamic_DWA::Static_object_penalty(const Trajectory & traj) const
+void Dynamic_DWA::Static_object_penalty( Trajectory & traj, nav2_costmap_2d::Costmap2D* costmap) const
 {
-  nav2_costmap_2d::Costmap2D * costmap = costmap_ros_->getCostmap();
 
+  int cell_count=0;
+  int path_cost=0;
   unsigned char max_cost = nav2_costmap_2d::FREE_SPACE;
-  unsigned int last_mx = std::numeric_limits<unsigned int>::max();
-  unsigned int last_my = std::numeric_limits<unsigned int>::max();
+  //unsigned int last_mx = std::numeric_limits<unsigned int>::max();
+  //unsigned int last_my = std::numeric_limits<unsigned int>::max();
 
   for (size_t i = 1; i < traj.poses.size(); ++i) {
     const SimPose & pose = traj.poses[i];
 
     unsigned int mx, my;
     if (!costmap->worldToMap(pose.x, pose.y, mx, my)) {
-      return kRejected;
+      traj.cost= kRejected;
+      return;
     }
-    if (mx == last_mx && my == last_my) {
-      continue;
-    }
-    last_mx = mx;
-    last_my = my;
 
     unsigned char cost = costmap->getCost(mx, my);
     if (cost == nav2_costmap_2d::LETHAL_OBSTACLE ||
       cost == nav2_costmap_2d::INSCRIBED_INFLATED_OBSTACLE)
     {
-      return kRejected;
+      traj.cost = kRejected;
+      return;
     }
     if (cost == nav2_costmap_2d::NO_INFORMATION) {
       cost = nav2_costmap_2d::MAX_NON_OBSTACLE;
     }
     max_cost = std::max(max_cost, cost);
+    path_cost += cost;
+    cell_count++;
   }
 
-  return -static_cast<double>(max_cost) / nav2_costmap_2d::MAX_NON_OBSTACLE;
+  traj.cost += (-static_cast<double>(max_cost) / nav2_costmap_2d::MAX_NON_OBSTACLE)*static_obstacle_weight_;
+  traj.cost += (-static_cast<double>(path_cost)/(nav2_costmap_2d::MAX_NON_OBSTACLE*cell_count))*static_obstacle_weight_;
 }
 
 //discards trajectories that intersect with objects from obstacle detector
-double Dynamic_DWA::Dynamic_object_penalty(const Trajectory & traj) const
+void Dynamic_DWA::Dynamic_object_penalty( Trajectory & traj) const
 {
   if (!obstacles_) {
-    return 0.0;
+    traj.cost += 0.0;
+    return;
   }
   const double soft_band = dynamic_influence_dist_ - dynamic_collision_margin_;
   double worst = 0.0;
@@ -590,7 +595,7 @@ double Dynamic_DWA::Dynamic_object_penalty(const Trajectory & traj) const
         std::hypot(pose.x - ox, pose.y - oy) - obst.true_radius - robot_radius_;
       if (clearance <= dynamic_collision_margin_) {
         if (!already_too_close || clearance < clearance_now) {
-          return kRejected;
+          traj.cost= kRejected;
         }
         worst = std::max(worst, 1.0);
         continue;
@@ -600,18 +605,18 @@ double Dynamic_DWA::Dynamic_object_penalty(const Trajectory & traj) const
       }
     }
   }
-  return -worst;
+  traj.cost += -worst*dynamic_obstacle_weight_;
 }
-double Dynamic_DWA::Backwards_vel_penalty(const Trajectory & traj) const
+
+ void Dynamic_DWA::Backwards_vel_penalty( Trajectory & traj) const
 {
-  double reverse_sum = 0.0;
-  for (const SimPose & p : traj.poses) {
-    if (p.v < 0.0) {
-      reverse_sum += -p.v;
-    }
+  if (traj.poses.back().v <0)
+  {
+
+    traj.cost += -1.0*backward_vel_weight_;
   }
-  return -reverse_sum / static_cast<double>(traj.poses.size());
 }
+
 }  // namespace custom_DWA_dynamic
 
 #include "pluginlib/class_list_macros.hpp"

@@ -36,6 +36,7 @@ struct Trajectory
   double v_target = 0.0;
   double w_target = 0.0;
   std::vector<SimPose> poses;
+  double cost=0.0;
 };
 
 class Dynamic_DWA : public nav2_core::Controller
@@ -91,16 +92,16 @@ protected:
     const geometry_msgs::msg::Twist & velocity) const;
 
   // scoring functions each one is multiplied by its weight parameter.
-  double Path_dist_bonus(const Trajectory & traj) const;
-  double Front_to_path_dist_bonus(const Trajectory & traj) const;
-  double Goal_dist_bonus(const Trajectory & traj) const;
-  double Front_to_goal_dist_bonus(const Trajectory & traj) const;
-  double Linear_vel_bonus(const Trajectory & traj) const;
-  double Oscilation_penalty(const Trajectory & traj) const;
-  double Backwards_vel_penalty(const Trajectory & traj) const;
+   void Path_dist_bonus( Trajectory & traj) const;
+   void Front_to_path_dist_bonus( Trajectory & traj) const;
+   void Goal_dist_bonus( Trajectory & traj) const;
+   void Front_to_goal_dist_bonus( Trajectory & traj) const;
+   void Linear_vel_bonus( Trajectory & traj) const;
+   void Oscilation_penalty( Trajectory & traj) const;
+   void Backwards_vel_penalty( Trajectory & traj) const;
   // these outright reject trajectories
-  double Static_object_penalty(const Trajectory & traj) const;
-  double Dynamic_object_penalty(const Trajectory & traj) const;
+   void Static_object_penalty( Trajectory & traj,nav2_costmap_2d::Costmap2D * costmap) const;
+   void Dynamic_object_penalty( Trajectory & traj) const;
   // a bunch of declarations
   obstacle_detector::msg::Obstacles::SharedPtr getObstacles();
 
@@ -144,6 +145,7 @@ protected:
   double dynamic_obstacle_weight_ {1.0};
   double oscillation_weight_ {1.0};
   double backward_vel_weight_ {1.0};
+  double wrong_position_penalty_ {1.0};
 
   double oscillation_w_threshold_ {0.05};
   double goal_approach_dist_ {1.0};
@@ -152,6 +154,7 @@ protected:
   double dynamic_collision_margin_ {0.1};
   double dynamic_influence_dist_ {0.8};
   double rotate_to_goal_gain_ {1.5};
+
 
   double control_period_ {0.05};
 
@@ -168,6 +171,7 @@ protected:
   bool align_enabled_ {true};
   double velocity_scale_ {1.0};
   double current_w_ {0.0};
+  double last_w_ {0.0};
   bool rotating_to_goal_ {false};
   obstacle_detector::msg::Obstacles::SharedPtr obstacles_;
 };

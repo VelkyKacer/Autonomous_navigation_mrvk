@@ -2,7 +2,7 @@
   <library path="custom_nav_controller">
     <class type="custom_DWA_dynamic::Dynamic_DWA"
            base_class_type="nav2_core::Controller">
-      <description>Dynamic DWA local controller (src/localnav.cpp).</description>
+      <description>Dynamic DWA local controller (src/DynamicDWA.cpp).</description>
     </class>
   </library>
 

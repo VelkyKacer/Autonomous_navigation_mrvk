@@ -1,0 +1,8 @@
+<class_libraries>
+    <library path="custom_nav_costmap">
+        <class type="custom_cosmap_dynamic_layer::DynamicLayer"
+            base_class_type="nav2_costmap_2d::Layer">
+            <description>Dynamic obstacle plugin for costmap</description>
+        </class>
+    </library>
+</class_libraries>

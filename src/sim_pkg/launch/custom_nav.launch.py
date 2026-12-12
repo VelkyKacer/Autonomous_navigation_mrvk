@@ -113,10 +113,10 @@ def launch_setup(context, *args, **kwargs):
         }.items(),
     )
  
-    scan_cleaner = Node(
+    obstacle_filter = Node(
         package='custom_nav',
-        executable='scan_cleaner',
-        name='scan_cleaner',
+        executable='obstacle_filter',
+        name='obstacle_filter',
         output='screen',
         parameters=[{'use_sim_time': use_sim_time}]
     )
@@ -131,15 +131,18 @@ def launch_setup(context, *args, **kwargs):
         slam_toolbox,
         nav2,
         obstacle_detector,
-        scan_cleaner,
+        obstacle_filter,
     ]
  
-    # Moving-sphere test scenarios: the sphere starts moving start_delay seconds (sim time) after launch
     sphere_scenarios = {
         # crosses the corridor at x = 5 between y = -1.5 and y = 1.5
-        'corridor_crossing': {'direction': [0.0, 1.0], 'min_offset': -1.5, 'max_offset': 1.5},
+        'corridor_crossing': {'mode': 'line', 'direction': [0.0, 1.0],
+                              'min_offset': -1.5, 'max_offset': 1.5},
         # drives from x = 12 down the centre line to x = -1, then back
-        'corridor_headon': {'direction': [-1.0, 0.0], 'min_offset': 0.0, 'max_offset': 13.0},
+        'corridor_headon': {'mode': 'line', 'direction': [-1.0, 0.0],
+                            'min_offset': 0.0, 'max_offset': 13.0},
+        # 6 m wide corridor: circles (9, 0) counterclockwise with a 2 m radius, starting at (11, 0)
+        'corridor_circle': {'mode': 'circle', 'center_offset': [-1.5, 0.0], 'clockwise': False},
     }
     if world_mode in sphere_scenarios:
         common_actions.append(Node(
@@ -150,11 +153,12 @@ def launch_setup(context, *args, **kwargs):
             parameters=[{
                 **sphere_scenarios[world_mode],
                 'model_name': 'test_sphere',
-                'speed': 0.5,
-                'start_delay': 20.0,
+                'speed': 1.0,
+                'start_delay': 10.0,
                 'use_sim_time': use_sim_time,
             }]
         ))
+ 
  
     if teleop_mode == 'keyboard':
         teleop_node = Node(
@@ -196,8 +200,8 @@ def generate_launch_description():
             default_value='true'),
         DeclareLaunchArgument(
             'world',
-            default_value='warehouse',
-            description='modes: simple, warehouse, test, corridor_crossing, corridor_headon'),
+            default_value='corridor_headon',
+            description='modes: simple, warehouse, test, corridor_crossing, corridor_headon, corridor_circle'),
         DeclareLaunchArgument(
             'teleop',
             default_value='keyboard',
